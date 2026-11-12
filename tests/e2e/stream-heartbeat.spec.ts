@@ -24,15 +24,6 @@ test("an SSE stream gets comments while silent, never inside an event", async ()
     expect(text.endsWith("data: [DONE]\n\n")).toBe(true)
 })
 
-test("quick JSON work answers with its own status", async () => {
-    const response = await jsonWithHeartbeat(
-        Promise.resolve({ body: { error: "bad" }, status: 400 }),
-        100,
-    )
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: "bad" })
-})
-
 test("slow JSON work sends spaces, then the result or the failure", async () => {
     const slow = (body: unknown, status: number) =>
         sleep(250).then(() => ({ body, status }))

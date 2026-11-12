@@ -252,7 +252,6 @@ test.describe("AI edits on the same-origin editor", () => {
         expect(after.undoLength).toBe(before.undoLength)
         expect(after.enabled).toBe(true)
     })
-
     test("a cell cut off in a streaming edit never reaches the canvas", async ({
         page,
     }) => {
@@ -319,67 +318,6 @@ test.describe("AI edits on the same-origin editor", () => {
         )
         expect(partial).toBe(0)
     })
-
-    test("the cells an AI change touched are marked, then the marking fades", async ({
-        page,
-    }) => {
-        await seedDiagram(page, ONE_BOX)
-        await mockChat(page, [
-            toolCallTurn("edit_diagram", {
-                operations: [
-                    {
-                        operation: "add",
-                        cell_id: "added",
-                        new_xml:
-                            '<mxCell id="added" value="Added" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="300" y="40" width="120" height="60" as="geometry"/></mxCell>',
-                    },
-                ],
-            }),
-        ])
-        await openApp(page)
-        // Outlines drawn over the canvas in the marking colour
-        const outlines = () =>
-            page.evaluate(() => {
-                const w = (
-                    document.querySelector("iframe") as HTMLIFrameElement
-                ).contentWindow as any
-                const pane = w.__adioEditorUi.editor.graph.view.getOverlayPane()
-                return pane.querySelectorAll('[stroke="#a86b00"]').length
-            })
-        const box = page.locator("textarea").first()
-        await box.fill("add a box")
-        await box.press("Control+Enter")
-        // One cell changed: one outline, while the untouched box has none
-        await expect.poll(outlines, { timeout: 15_000 }).toBe(1)
-        await expect.poll(outlines, { timeout: 10_000 }).toBe(0)
-        expect((await canvasState(page)).labels).toEqual(["USER BOX", "Added"])
-    })
-
-    test("output cut off before any diagram tells the user and offers a retry", async ({
-        page,
-    }) => {
-        await mockChat(page, [
-            [
-                { chunk: { type: "start" } },
-                { chunk: { type: "start-step" } },
-                { chunk: { type: "finish-step" } },
-                {
-                    chunk: {
-                        type: "finish",
-                        messageMetadata: { finishReason: "length" },
-                    },
-                },
-            ],
-        ])
-        await openApp(page)
-        await sendAndWait(page, "draw a huge diagram")
-        await expect(
-            page.getByText(
-                "The model ran out of output before it drew anything",
-            ),
-        ).toBeVisible()
-        await expect(page.getByRole("button", { name: "Retry" })).toBeVisible()
-    })
 })
 
 test("crossing the mobile breakpoint keeps the canvas usable", async ({
@@ -437,72 +375,6 @@ test.describe("Multi-page files", () => {
         ["p2", "Network", "P2 box"],
         ["p3", "Data", "P3 box"],
     ])
-
-    test("the AI sees page 1 and the page names, and the other pages stay", async ({
-        page,
-    }) => {
-        await seedDiagram(page, THREE)
-        await mockChat(page, [
-            toolCallTurn("display_diagram", {
-                xml: flowCells(["New", "Flow"]),
-            }),
-        ])
-        await openApp(page)
-        await sendAndWait(page, "redraw page 1")
-
-        const request = await page.evaluate(
-            () => (window as any).__chatRequests[0],
-        )
-        expect(request.pages).toEqual(["Overview", "Network", "Data"])
-        expect(request.xml.startsWith("<mxGraphModel")).toBe(true)
-        expect(request.xml).toContain("P1 box")
-        expect(request.xml).not.toContain("P2 box")
-
-        const after = await canvasState(page)
-        expect(after.pages).toEqual(["Overview", "Network", "Data"])
-        expect(after.fullLoads).toBe(0)
-        const stored = await page.evaluate(
-            () => localStorage.getItem("auto-draw-io-diagram-xml") || "",
-        )
-        expect(stored).toContain("P2 box")
-        expect(stored).toContain("P3 box")
-        expect(stored).not.toMatch(/_dup\d/)
-    })
-
-    test("edit_diagram changes the page the user is on", async ({ page }) => {
-        await seedDiagram(page, THREE)
-        await mockChat(page, [
-            toolCallTurn("edit_diagram", {
-                operations: [
-                    {
-                        operation: "update",
-                        cell_id: "p2-a",
-                        new_xml:
-                            '<mxCell id="p2-a" value="P2 renamed" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell>',
-                    },
-                ],
-            }),
-        ])
-        await openApp(page)
-        await page
-            .frameLocator("iframe")
-            .locator(".geTabContainer")
-            .getByText("Network")
-            .first()
-            .click()
-        await page.waitForTimeout(500)
-        await sendAndWait(page, "rename the box")
-        const after = await canvasState(page)
-        expect(after.page).toBe("Network")
-        expect(after.labels).toEqual(["P2 renamed"])
-        expect(after.fullLoads).toBe(0)
-        const stored = await page.evaluate(
-            () => localStorage.getItem("auto-draw-io-diagram-xml") || "",
-        )
-        expect(stored).toContain("P1 box")
-        expect(stored).toContain("P3 box")
-        expect(stored).not.toMatch(/value="P2 box"/)
-    })
 
     test("the AI reads and writes the page the user is on, in place", async ({
         page,

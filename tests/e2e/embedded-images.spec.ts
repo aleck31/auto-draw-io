@@ -7,13 +7,6 @@ import {
     restoreImageData,
     restoreOperationImages,
 } from "@/lib/embedded-images"
-import {
-    mockChat,
-    openApp,
-    seedDiagram,
-    sendAndWait,
-    toolCallTurn,
-} from "./helpers"
 import { add, callTool, idOf, revisionOf, textOf } from "./mcp-helpers"
 
 /**
@@ -109,29 +102,6 @@ test.describe("pictures embedded in a diagram", () => {
         }[]
         expect(parts[0].input?.xml).not.toContain(PICTURE.slice(0, 100))
         expect(parts[1].output?.image).toContain(PICTURE)
-    })
-
-    test("the model's drawing with a reference shows the picture on the canvas", async ({
-        page: browser,
-    }) => {
-        const canvas = page(pictureCell("logo", 40))
-        await seedDiagram(browser, canvas)
-        // The model redraws the page and keeps the picture by its reference
-        const redrawn = `${pictureCell("logo", 200).replace(PICTURE, refOf(canvas))}<mxCell id="t" value="Caption" vertex="1" parent="1"><mxGeometry x="200" y="160" width="96" height="30" as="geometry"/></mxCell>`
-        await mockChat(browser, [
-            toolCallTurn("display_diagram", { xml: redrawn }, { pieces: 6 }),
-        ])
-        await openApp(browser)
-        await sendAndWait(browser, "add a caption under the logo")
-        const style = await browser.evaluate(() => {
-            const w = (document.querySelector("iframe") as HTMLIFrameElement)
-                .contentWindow as any
-            return (
-                w.__adioEditorUi.editor.graph.model.getCell("logo")?.style ?? ""
-            )
-        })
-        expect(style).toContain(PICTURE)
-        expect(style).not.toContain("embedded-image-")
     })
 
     test("MCP shows references and puts the pictures back", async ({

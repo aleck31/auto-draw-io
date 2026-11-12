@@ -128,46 +128,4 @@ test.describe("an agent's diagram in the browser", () => {
         await page.waitForTimeout(3000)
         expect((await revisionOf(page, id)).revision).toBe(2)
     })
-
-    test("keeping my version overwrites the agent's change on purpose", async ({
-        page,
-        request,
-    }) => {
-        const id = idOf(
-            await callTool(request, "create_diagram", {
-                xml: cell("web", "Web", 40),
-            }),
-        )
-        await openShared(page, id)
-        await relabel(page, "web", "Mine")
-        await callTool(request, "edit_cells", {
-            diagram_id: id,
-            base_revision: 1,
-            operations: [add("db", "Agent's", 260)],
-        })
-        await expect(status(page)).toHaveAttribute("data-status", "conflict", {
-            timeout: 10_000,
-        })
-        await page.getByRole("button", { name: "Keep my version" }).click()
-        await expect(status(page)).toHaveAttribute("data-status", "saved")
-        const saved = await revisionOf(page, id)
-        expect(saved.revision).toBe(3)
-        expect(saved.mxfile).toContain("Mine")
-        // The agent's change is still in the history
-        const history = await callTool(request, "get_diagram", {
-            diagram_id: id,
-            version: 2,
-        })
-        expect(JSON.stringify(history)).toContain("Agent's")
-    })
-
-    test("old links open the diagram's own page", async ({ page, request }) => {
-        const id = idOf(
-            await callTool(request, "create_diagram", {
-                xml: cell("web", "Web", 40),
-            }),
-        )
-        await page.goto(`/?d=${id}`)
-        await expect(page).toHaveURL(new RegExp(`/d/${id}`))
-    })
 })

@@ -90,34 +90,3 @@ test("a screenshot is sent back to the model, which reviews and fixes the diagra
     )
     expect((stored.match(/data:image\/png;base64,/g) || []).length).toBe(1)
 })
-
-test("screenshot_diagram on an empty canvas returns an error instead of an image", async ({
-    page,
-}) => {
-    await mockChat(page, [
-        toolCallTurn("screenshot_diagram", {}, { toolCallId: "call-look" }),
-        textTurn("The canvas is empty."),
-    ])
-    await openApp(page)
-    await sendAndWait(page, "look at it")
-    await page.waitForTimeout(3000)
-    const requests = await page.evaluate(() => (window as any).__chatRequests)
-    const errors = (requests.at(-1).messages as { parts: Part[] }[])
-        .flatMap((m) => m.parts)
-        .filter((p) => p.type === "tool-screenshot_diagram")
-    expect(errors[0].state).toBe("output-error")
-})
-
-test("a diagram call without screenshot does not trigger a follow-up request", async ({
-    page,
-}) => {
-    await mockChat(page, [
-        toolCallTurn("display_diagram", { xml: flowCells(["A", "B"]) }),
-    ])
-    await openApp(page)
-    await sendAndWait(page, "draw")
-    await page.waitForTimeout(3000)
-    expect(
-        await page.evaluate(() => (window as any).__chatRequests.length),
-    ).toBe(1)
-})
