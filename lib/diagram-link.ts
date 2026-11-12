@@ -82,11 +82,18 @@ export function buildShortViewUrl(id: string): string | undefined {
     return `${base}/d/${id}`
 }
 
-/** PNG of a stored diagram: `<base>/api/diagram/<id>/png` (needs the access code) */
+/** PNG of a stored diagram: `<base>/api/diagram/<id>/png` (no access code) */
 export function buildPngUrl(id: string): string | undefined {
     const base = appBaseUrl()
     if (!base) return undefined
     return `${base}/api/diagram/${id}/png`
+}
+
+/** The stored diagram as a .drawio file: `<base>/api/diagram/<id>?format=xml` (no access code) */
+export function buildDrawioUrl(id: string): string | undefined {
+    const base = appBaseUrl()
+    if (!base) return undefined
+    return `${base}/api/diagram/${id}?format=xml`
 }
 
 /**

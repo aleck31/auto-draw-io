@@ -15,6 +15,7 @@ import {
     saveDiagram,
     validDiagramXml,
 } from "@/lib/agent-diagram"
+import { buildDrawioUrl, buildPngUrl } from "@/lib/diagram-link"
 import { listPages, pageModelXml, placeOnPage } from "@/lib/diagram-pages"
 import {
     danglingReferences,
@@ -152,13 +153,34 @@ function describeSaved(saved: SavedDiagram, verb: string): string {
     }
     if (saved.notes?.length)
         lines.push(`Auto-fixes: ${saved.notes.join("; ")}.`)
-    if (saved.viewUrl) lines.push(`Open/edit in the browser: ${saved.viewUrl}`)
-    if (saved.pngUrl) {
+    lines.push(...linkLines(saved))
+    return lines.join("\n")
+}
+
+/** How to get any diagram's files: the same URLs the write results give */
+function filesInstructions(): string {
+    const png = buildPngUrl("<id>") ?? "/api/diagram/<id>/png"
+    const drawio = buildDrawioUrl("<id>") ?? "/api/diagram/<id>?format=xml"
+    return `Files: a diagram's PNG is at ${png} (2x; add ?scale=3 for sharper) and its editable .drawio file at ${drawio}. Download them and put the files in the document: the URLs show the current diagram and expire with it. screenshot_diagram is for you to look at, not a file to deliver.`
+}
+
+/** Where the diagram is opened and downloaded; none without APP_BASE_URL */
+function linkLines(links: {
+    viewUrl?: string
+    pngUrl?: string
+    drawioUrl?: string
+}): string[] {
+    const lines: string[] = []
+    if (links.viewUrl) lines.push(`Open/edit in the browser: ${links.viewUrl}`)
+    if (links.pngUrl) {
         lines.push(
-            `PNG for documents: ${saved.pngUrl} (send the x-access-code header).`,
+            `PNG to download into a document: ${links.pngUrl} (2x; add ?scale=3 for sharper)`,
         )
     }
-    return lines.join("\n")
+    if (links.drawioUrl) {
+        lines.push(`Editable .drawio file: ${links.drawioUrl}`)
+    }
+    return lines
 }
 
 /** The checklist and a PNG for the model, or a note why there is none */
@@ -235,7 +257,7 @@ function pageForAgent(xml: string): string {
 function buildServer(): McpServer {
     const server = new McpServer(
         { name: "auto-drawio", version: "1.0.0" },
-        { instructions: INSTRUCTIONS },
+        { instructions: `${INSTRUCTIONS}\n${filesInstructions()}` },
     )
 
     // ---- Drawing the XML yourself ------------------------------------------
@@ -464,7 +486,10 @@ function buildServer(): McpServer {
             return {
                 content: [
                     text(
-                        `${heading} Versions kept: ${history}.\n${pageForAgent(xml)}`,
+                        [
+                            `${heading} Versions kept: ${history}.`,
+                            pageForAgent(xml),
+                        ].join("\n"),
                     ),
                 ],
             }
@@ -476,7 +501,7 @@ function buildServer(): McpServer {
         {
             title: "See a diagram",
             description:
-                "Render a stored diagram (its first page) and return it as a PNG image you can look at, with a checklist of problems to look for.",
+                "Render a stored diagram (its first page) and return it as a PNG image you can look at, with a checklist of problems to look for. The image is sized for you to review (about 1000 px wide), not for a document: download the PNG instead (see Files in the instructions).",
             inputSchema: z.object({
                 diagram_id: z.string(),
                 version: z.number().int().positive().optional(),
@@ -607,13 +632,15 @@ function buildServer(): McpServer {
         {
             title: "Read a diagram's whole file",
             description:
-                "The whole .drawio file of a diagram (every page), for saving it. To read or edit the diagram use get_diagram.",
+                "The whole .drawio file of a diagram (every page), as text. To save it as a file, download the .drawio file instead (see Files in the instructions): the file is often long. To read or edit the diagram use get_diagram.",
             inputSchema: z.object({ diagram_id: z.string() }),
         },
         async ({ diagram_id }) => {
             const xml = getDiagram(diagram_id)
             if (!xml) return toError(diagramNotFound(diagram_id))
-            return { content: [text(`\`\`\`xml\n${xml}\n\`\`\``)] }
+            return {
+                content: [text(`\`\`\`xml\n${xml}\n\`\`\``)],
+            }
         },
     )
 

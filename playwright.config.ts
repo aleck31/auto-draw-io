@@ -34,6 +34,8 @@ export default defineConfig({
             ACCESS_CODE: "",
             AI_PROVIDER: "bedrock",
             DIAGRAM_STORE_DIR: E2E_STORE_DIR,
+            // Tool results carry links, as in production
+            APP_BASE_URL: `http://localhost:${PORT}`,
         },
     },
 })

@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai-providers"
 import {
     buildDiagramViewUrl,
+    buildDrawioUrl,
     buildPngUrl,
     buildRenderUrl,
     buildShortViewUrl,
@@ -72,8 +73,10 @@ export interface SavedDiagram {
     viewUrl?: string
     /** Render-only page (just the diagram, no app UI) */
     renderUrl?: string
-    /** PNG of the current version (needs the access code) */
+    /** PNG of the current version */
     pngUrl?: string
+    /** The current version as a .drawio file */
+    drawioUrl?: string
     /**
      * Self-contained link with the diagram encoded in the URL fragment. Longer,
      * but keeps working after the diagram expires.
@@ -189,6 +192,7 @@ export function saveDiagram(
     const viewUrl = buildShortViewUrl(stored.id)
     const renderUrl = buildRenderUrl(stored.id)
     const pngUrl = buildPngUrl(stored.id)
+    const drawioUrl = buildDrawioUrl(stored.id)
     const durableViewUrl = buildDiagramViewUrl(mxfile)
     return {
         mxfile,
@@ -198,6 +202,7 @@ export function saveDiagram(
         ...(viewUrl && { viewUrl }),
         ...(renderUrl && { renderUrl }),
         ...(pngUrl && { pngUrl }),
+        ...(drawioUrl && { drawioUrl }),
         ...(durableViewUrl && { durableViewUrl }),
     }
 }

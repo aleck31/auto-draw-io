@@ -1,4 +1,3 @@
-import { checkAgentAccess } from "@/lib/agent-diagram"
 import { RenderUnavailableError, renderDiagramPng } from "@/lib/diagram-render"
 import { getDiagramAt } from "@/lib/diagram-store"
 
@@ -6,7 +5,8 @@ export const runtime = "nodejs"
 
 /**
  * PNG of a stored diagram, rendered on the server: `GET /api/diagram/<id>/png`.
- * Needs the access code (x-access-code), since every request runs a browser.
+ * Like the XML, it needs no access code: the 128-bit id is the capability.
+ * Renders run one at a time, so a flood only slows them down.
  *
  * `?v=<version>` renders an earlier version; `?scale=1|2|3` (default 2) sets
  * the pixel density. The first page of the file is rendered.
@@ -15,12 +15,6 @@ export async function GET(
     req: Request,
     { params }: { params: Promise<{ id: string }> },
 ) {
-    if (!checkAgentAccess(req)) {
-        return Response.json(
-            { error: "Invalid or missing access code" },
-            { status: 401 },
-        )
-    }
     const { id } = await params
     const query = new URL(req.url).searchParams
     const v = query.get("v")

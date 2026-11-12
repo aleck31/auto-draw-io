@@ -224,12 +224,26 @@ test.describe("MCP tools for agents that write the XML", () => {
         expect(unrelated.isError).toBeFalsy()
     })
 
-    test("the drawing guide speaks of the MCP tools", async ({ request }) => {
-        const guide = textOf(await callTool(request, "get_drawing_guide", {}))
-        expect(guide).toContain("create_diagram")
-        expect(guide).toContain("edit_cells")
-        expect(guide).not.toContain("display_diagram")
-        expect(guide).not.toContain("To clear the")
+    test("results link to a PNG and a .drawio file an agent can download", async ({
+        request,
+    }) => {
+        const created = await callTool(request, "create_diagram", {
+            xml: cell("web", "Web", 40),
+        })
+        // The path and query of the link after "<label>: "
+        const link = (result: typeof created, label: string) => {
+            const url = new URL(
+                textOf(result).split(`${label}: `)[1]?.split(/\s/)[0] ?? "",
+            )
+            return url.pathname + url.search
+        }
+        const drawio = await request.get(link(created, "Editable .drawio file"))
+        expect(drawio.status()).toBe(200)
+        expect(await drawio.text()).toContain('value="Web"')
+        const png = await request.get(
+            link(created, "PNG to download into a document"),
+        )
+        expect(png.headers()["content-type"]).toBe("image/png")
     })
 
     test("browser saves: revisions, conflicts, retries and no-op saves", async ({

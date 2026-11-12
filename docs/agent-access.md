@@ -39,7 +39,7 @@ Two ways to draw, on the same stored diagrams and cell ids:
 | `restore_version` | `diagram_id`, `version` | An earlier version saved as the next one |
 | `generate_diagram` | `description` | A new diagram drawn by the server's model |
 | `edit_diagram` | `change` + `diagram_id` (or `current_xml`) | The diagram's next version (a new diagram for `current_xml`) |
-| `get_diagram_xml` | `diagram_id` | The whole `.drawio` file, every page |
+| `get_diagram_xml` | `diagram_id` | The whole `.drawio` file, every page, as text |
 
 `screenshot: true` adds the rendered PNG to the result, so the agent can check its drawing for overlaps and crossing connectors in the same call. Responses are otherwise a few lines: the id, the version, the revision and the links.
 
@@ -59,7 +59,7 @@ Generation by the server's model can take several minutes; the endpoint streams 
 
 ### Getting a PNG
 
-`GET /api/diagram/<id>/png` returns a PNG rendered on the server (send the `x-access-code` header). `?v=<version>` renders an earlier version and `?scale=1|2|3` sets the pixel density (default 2). The server renders with a headless Chromium (`CHROMIUM_PATH`; the Docker image includes one) and the draw.io bundled with the app, so no other host is contacted.
+`GET /api/diagram/<id>/png` returns a PNG rendered on the server. `?v=<version>` renders an earlier version and `?scale=1|2|3` sets the pixel density (default 2). The server renders with a headless Chromium (`CHROMIUM_PATH`; the Docker image includes one) and the draw.io bundled with the app, so no other host is contacted.
 
 `/render/<id>` serves the diagram on its own, with no app UI, for a person to look at (`?v=<version>` for an earlier version).
 
@@ -99,6 +99,7 @@ Response:
   "viewUrl": "https://your-deployment.example.com/d/<id>",
   "renderUrl": "https://your-deployment.example.com/render/<id>",
   "pngUrl": "https://your-deployment.example.com/api/diagram/<id>/png",
+  "drawioUrl": "https://your-deployment.example.com/api/diagram/<id>?format=xml",
   "durableViewUrl": "https://your-deployment.example.com/#R..."
 }
 ```
@@ -112,17 +113,17 @@ Response:
 - `notes` — XML auto-fixes that were applied, if any
 - `viewUrl` — opens the diagram in its editor page; the user's edits are saved back
 - `renderUrl` — render-only page
-- `pngUrl` — PNG rendered on the server (needs the access code)
+- `pngUrl` — PNG rendered on the server
+- `drawioUrl` — the diagram as a `.drawio` file, embedded pictures included
 - `durableViewUrl` — self-contained link with the diagram in the URL fragment; longer, but keeps working after the diagram expires
 
-Diagrams expire 30 days after their last change. Set `DIAGRAM_STORE_DIR` to keep them in files that survive restarts and deploys (a shared volume when several instances serve the app); without it they are kept in memory, at most 500. Ids are 128-bit random tokens, so the view links work without an access code.
+Diagrams expire 30 days after their last change. Set `DIAGRAM_STORE_DIR` to keep them in files that survive restarts and deploys (a shared volume when several instances serve the app); without it they are kept in memory, at most 500. Ids are 128-bit random tokens, so the view, PNG and `.drawio` links work without an access code.
 
-Fetch a stored diagram directly with `GET /api/diagram/<id>` (add `?format=xml`
-for the raw document).
+Fetch a stored diagram directly with `GET /api/diagram/<id>` (add `?format=xml` for the raw document, a `.drawio` file).
 
 ### Links
 
-Set `APP_BASE_URL` on the deployment to have responses include links. `viewUrl` opens the stored diagram's editor page (`/d/<id>`), `renderUrl` the diagram alone and `pngUrl` its PNG. `durableViewUrl` carries the diagram in the URL fragment instead: nothing on the server is needed, so it keeps working after the diagram expires, but edits made through it are not saved back.
+Set `APP_BASE_URL` on the deployment to have responses include links. `viewUrl` opens the stored diagram's editor page (`/d/<id>`), `renderUrl` the diagram alone, `pngUrl` its PNG and `drawioUrl` its `.drawio` file. The MCP tools that write a diagram list the PNG and `.drawio` links in their results, so an agent downloads the files with any HTTP client instead of copying XML or screenshots. `screenshot_diagram` returns an image sized for the model to review, not for a document. `durableViewUrl` carries the diagram in the URL fragment instead: nothing on the server is needed, so it keeps working after the diagram expires, but edits made through it are not saved back.
 
 ## Tips
 
