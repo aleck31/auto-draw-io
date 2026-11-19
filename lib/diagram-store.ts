@@ -24,7 +24,7 @@ import { sameDiagram } from "@/lib/diagram-fingerprint"
  * missing id as expired.
  */
 
-const TTL_MS = 30 * 24 * 60 * 60 * 1000
+const TTL_MS = 180 * 24 * 60 * 60 * 1000
 const MAX_VERSIONS = 20
 /** Memory only: the oldest diagrams are dropped beyond this */
 const MAX_MEMORY_DIAGRAMS = 500

@@ -1,5 +1,5 @@
 import "@/lib/server-dom"
-import { generateText, hasToolCall, isStepCount, tool } from "ai"
+import { APICallError, generateText, hasToolCall, isStepCount, tool } from "ai"
 import { z } from "zod"
 import {
     getAIModel,
@@ -12,6 +12,7 @@ import {
     buildPngUrl,
     buildRenderUrl,
     buildShortViewUrl,
+    buildSvgUrl,
 } from "@/lib/diagram-link"
 import {
     listPages,
@@ -30,6 +31,7 @@ import {
     imageRefNote,
     restoreImageData,
 } from "@/lib/embedded-images"
+import { classifyLLMError } from "@/lib/llm-errors"
 import { AGENT_SYSTEM_PROMPT } from "@/lib/mcp-drawing-guide"
 import { getShapeLibraryTool } from "@/lib/tools"
 import { validateAndFixXml, wrapWithMxFile } from "@/lib/utils"
@@ -75,6 +77,8 @@ export interface SavedDiagram {
     renderUrl?: string
     /** PNG of the current version */
     pngUrl?: string
+    /** SVG of the current version */
+    svgUrl?: string
     /** The current version as a .drawio file */
     drawioUrl?: string
     /**
@@ -98,6 +102,28 @@ export class DiagramGenerationError extends Error {
         this.name = "DiagramGenerationError"
         this.status = status
     }
+}
+
+/**
+ * A failed call to the server's model, explained (lib/llm-errors.ts): its
+ * own error often has no message, which reaches the agent as an empty result
+ */
+function serverModelError(
+    error: unknown,
+    modelId: string,
+): DiagramGenerationError {
+    const { code, message } = classifyLLMError(error)
+    const status = APICallError.isInstance(error)
+        ? ` (${error.statusCode})`
+        : ""
+    const advice =
+        code === "auth"
+            ? " The server's own credentials for its model provider were refused: this is not a problem with your request. To draw now, write the XML yourself and use create_diagram."
+            : ""
+    return new DiagramGenerationError(
+        `The server's model ${modelId} failed${status}: ${message}${advice}`,
+        502,
+    )
 }
 
 /**
@@ -192,6 +218,7 @@ export function saveDiagram(
     const viewUrl = buildShortViewUrl(stored.id)
     const renderUrl = buildRenderUrl(stored.id)
     const pngUrl = buildPngUrl(stored.id)
+    const svgUrl = buildSvgUrl(stored.id)
     const drawioUrl = buildDrawioUrl(stored.id)
     const durableViewUrl = buildDiagramViewUrl(mxfile)
     return {
@@ -202,6 +229,7 @@ export function saveDiagram(
         ...(viewUrl && { viewUrl }),
         ...(renderUrl && { renderUrl }),
         ...(pngUrl && { pngUrl }),
+        ...(svgUrl && { svgUrl }),
         ...(drawioUrl && { drawioUrl }),
         ...(durableViewUrl && { durableViewUrl }),
     }
@@ -225,7 +253,7 @@ export class DiagramChangedError extends DiagramGenerationError {
 
 export function diagramNotFound(id: string): DiagramGenerationError {
     return new DiagramGenerationError(
-        `Diagram ${id} not found: diagrams expire 30 days after their last change.`,
+        `Diagram ${id} not found: diagrams expire 180 days after their last change.`,
         404,
     )
 }
@@ -267,60 +295,66 @@ export async function generateDiagram({
 
     onProgress?.(`Generating diagram with ${modelId}`)
 
-    const result = await generateText({
-        model,
-        // Its own prompt: the chat's describes tools and a canvas this has not
-        instructions: AGENT_SYSTEM_PROMPT,
-        maxOutputTokens: process.env.MAX_OUTPUT_TOKENS
-            ? parseInt(process.env.MAX_OUTPUT_TOKENS, 10)
-            : 64000,
-        // The diagram is the answer: no round trip for a closing sentence
-        stopWhen: [isStepCount(5), hasToolCall("display_diagram")],
-        ...(abortSignal && { abortSignal }),
-        onStepEnd: () => {
-            onProgress?.("Still working on the diagram")
-        },
-        ...(process.env.TEMPERATURE !== undefined &&
-            supportsTemperature(modelId) && {
-                temperature: parseFloat(process.env.TEMPERATURE),
-            }),
-        ...(providerOptions && { providerOptions }),
-        ...(reasoning && { reasoning }),
-        ...(headers && { headers }),
-        messages: [
-            {
-                role: "user",
-                content: currentXml
-                    ? currentDiagramMessage(currentXml, prompt)
-                    : prompt,
+    let result: Awaited<ReturnType<typeof generateText>>
+    try {
+        result = await generateText({
+            model,
+            // Its own prompt: the chat's describes tools and a canvas this has not
+            instructions: AGENT_SYSTEM_PROMPT,
+            maxOutputTokens: process.env.MAX_OUTPUT_TOKENS
+                ? parseInt(process.env.MAX_OUTPUT_TOKENS, 10)
+                : 64000,
+            // The diagram is the answer: no round trip for a closing sentence
+            stopWhen: [isStepCount(5), hasToolCall("display_diagram")],
+            ...(abortSignal && { abortSignal }),
+            onStepEnd: () => {
+                onProgress?.("Still working on the diagram")
             },
-        ],
-        tools: {
-            // The model returns the diagram through this tool, mirroring the
-            // web client's display_diagram contract (bare mxCells).
-            display_diagram: tool({
-                description:
-                    "Display the diagram. Pass ONLY the mxCell elements - wrapper tags (<mxfile>, <mxGraphModel>, <root>) and root cells (id 0/1) are added automatically. Every mxCell needs a unique id starting from 2 and a valid parent (use 1 for top-level).",
-                inputSchema: z.object({
-                    xml: z
-                        .string()
-                        .describe("The bare <mxCell> elements to render"),
+            ...(process.env.TEMPERATURE !== undefined &&
+                supportsTemperature(modelId) && {
+                    temperature: parseFloat(process.env.TEMPERATURE),
                 }),
-                execute: async ({ xml }: { xml: string }) => {
-                    capturedXml = xml
-                    onProgress?.("Diagram XML received, validating")
-                    return "Diagram received."
+            ...(providerOptions && { providerOptions }),
+            ...(reasoning && { reasoning }),
+            ...(headers && { headers }),
+            messages: [
+                {
+                    role: "user",
+                    content: currentXml
+                        ? currentDiagramMessage(currentXml, prompt)
+                        : prompt,
                 },
-            }),
-            get_shape_library: {
-                ...getShapeLibraryTool,
-                execute: async (args: { library: string }) => {
-                    onProgress?.(`Looking up ${args.library} icon library`)
-                    return getShapeLibraryTool.execute(args)
+            ],
+            tools: {
+                // The model returns the diagram through this tool, mirroring the
+                // web client's display_diagram contract (bare mxCells).
+                display_diagram: tool({
+                    description:
+                        "Display the diagram. Pass ONLY the mxCell elements - wrapper tags (<mxfile>, <mxGraphModel>, <root>) and root cells (id 0/1) are added automatically. Every mxCell needs a unique id starting from 2 and a valid parent (use 1 for top-level).",
+                    inputSchema: z.object({
+                        xml: z
+                            .string()
+                            .describe("The bare <mxCell> elements to render"),
+                    }),
+                    execute: async ({ xml }: { xml: string }) => {
+                        capturedXml = xml
+                        onProgress?.("Diagram XML received, validating")
+                        return "Diagram received."
+                    },
+                }),
+                get_shape_library: {
+                    ...getShapeLibraryTool,
+                    execute: async (args: { library: string }) => {
+                        onProgress?.(`Looking up ${args.library} icon library`)
+                        return getShapeLibraryTool.execute(args)
+                    },
                 },
             },
-        },
-    })
+        })
+    } catch (error) {
+        if (abortSignal?.aborted) throw error
+        throw serverModelError(error, modelId)
+    }
 
     if (!capturedXml) {
         throw new DiagramGenerationError(

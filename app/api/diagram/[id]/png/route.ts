@@ -25,7 +25,7 @@ export async function GET(
     if (!stored) {
         return Response.json(
             {
-                error: "Diagram not found: diagrams expire 30 days after their last change.",
+                error: "Diagram not found: diagrams expire 180 days after their last change.",
             },
             { status: 404 },
         )

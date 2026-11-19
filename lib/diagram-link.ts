@@ -63,7 +63,8 @@ export function buildDiagramViewUrl(xml: string): string | undefined {
     return `${base}/${encodeDiagramFragment(xml)}`
 }
 
-function appBaseUrl(): string | undefined {
+/** APP_BASE_URL without a trailing slash; undefined when unset */
+export function appBaseUrl(): string | undefined {
     return process.env.APP_BASE_URL?.trim().replace(/\/$/, "") || undefined
 }
 
@@ -72,7 +73,7 @@ function appBaseUrl(): string | undefined {
  * user's edits are saved back.
  *
  * Preferred over the fragment form because it keeps agent responses tiny. The
- * trade-off is that it stops working when the diagram expires (30 days after
+ * trade-off is that it stops working when the diagram expires (180 days after
  * its last change) - use buildDiagramViewUrl() when a durable link matters more
  * than length.
  */
@@ -87,6 +88,13 @@ export function buildPngUrl(id: string): string | undefined {
     const base = appBaseUrl()
     if (!base) return undefined
     return `${base}/api/diagram/${id}/png`
+}
+
+/** SVG of a stored diagram, draw.io's own export: `<base>/api/diagram/<id>/svg` */
+export function buildSvgUrl(id: string): string | undefined {
+    const base = appBaseUrl()
+    if (!base) return undefined
+    return `${base}/api/diagram/${id}/svg`
 }
 
 /** The stored diagram as a .drawio file: `<base>/api/diagram/<id>?format=xml` (no access code) */

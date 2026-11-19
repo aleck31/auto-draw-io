@@ -33,6 +33,7 @@ Two ways to draw, on the same stored diagrams and cell ids:
 | `get_drawing_guide` | | The XML format and the layout and connector-routing rules |
 | `get_shape_library` | `library` | Exact style names of an icon library (`aws4`, `kubernetes`, ...) |
 | `create_diagram` | `xml`, `screenshot?` | A new diagram: id, version 1, revision 1, links |
+| `upload_diagram` | | A link to POST an existing `.drawio` file to, for 10 minutes; the upload answers like `create_diagram` |
 | `edit_cells` | `diagram_id`, `base_revision`, `operations`, `screenshot?` | The next version. Operations (`add`, `update`, `delete` by cell id) apply together or not at all; refused when the diagram changed after `base_revision` |
 | `get_diagram` | `diagram_id`, `version?` | The XML of the first page, the revision and the version history, including the user's edits in the browser |
 | `screenshot_diagram` | `diagram_id`, `version?` | A PNG to look at, with a checklist of problems to look for |
@@ -43,7 +44,7 @@ Two ways to draw, on the same stored diagrams and cell ids:
 
 `screenshot: true` adds the rendered PNG to the result, so the agent can check its drawing for overlaps and crossing connectors in the same call. Responses are otherwise a few lines: the id, the version, the revision and the links.
 
-A diagram keeps its id while it changes; the last 20 versions are kept, and it expires 30 days after its last change. The tools edit and render the first page of a multi-page file and keep the other pages.
+A diagram keeps its id while it changes; the last 20 versions are kept, and it expires 180 days after its last change. The tools edit and render the first page of a multi-page file and keep the other pages.
 
 Pictures embedded in a diagram (a pasted screenshot or logo, kept in the cell style as base64) are shown by `get_diagram` as short references (`data:image/png,embedded-image-<id>`). Keep a reference as written in `edit_cells` and `create_diagram` and the picture is put back; `get_diagram_xml` returns the file with the pictures in it.
 
@@ -60,6 +61,10 @@ Generation by the server's model can take several minutes; the endpoint streams 
 ### Getting a PNG
 
 `GET /api/diagram/<id>/png` returns a PNG rendered on the server. `?v=<version>` renders an earlier version and `?scale=1|2|3` sets the pixel density (default 2). The server renders with a headless Chromium (`CHROMIUM_PATH`; the Docker image includes one) and the draw.io bundled with the app, so no other host is contacted.
+
+An existing `.drawio` file is uploaded without passing its content through a tool call: `upload_diagram` returns a link that works for 10 minutes, and `curl --data-binary @diagram.drawio <link>` stores the file as a new diagram, answering like `create_diagram`. The link is signed with the access code, so the upload itself needs none.
+
+`GET /api/diagram/<id>/svg` returns the SVG that draw.io's own export makes (first page, labels as HTML in `foreignObject`, as draw.io writes them, without an XML declaration or DOCTYPE so it can also be inlined); `?v=<version>` exports an earlier version.
 
 `/render/<id>` serves the diagram on its own, with no app UI, for a person to look at (`?v=<version>` for an earlier version).
 
@@ -99,6 +104,7 @@ Response:
   "viewUrl": "https://your-deployment.example.com/d/<id>",
   "renderUrl": "https://your-deployment.example.com/render/<id>",
   "pngUrl": "https://your-deployment.example.com/api/diagram/<id>/png",
+  "svgUrl": "https://your-deployment.example.com/api/diagram/<id>/svg",
   "drawioUrl": "https://your-deployment.example.com/api/diagram/<id>?format=xml",
   "durableViewUrl": "https://your-deployment.example.com/#R..."
 }
@@ -114,16 +120,17 @@ Response:
 - `viewUrl` — opens the diagram in its editor page; the user's edits are saved back
 - `renderUrl` — render-only page
 - `pngUrl` — PNG rendered on the server
+- `svgUrl` — SVG exported by draw.io
 - `drawioUrl` — the diagram as a `.drawio` file, embedded pictures included
 - `durableViewUrl` — self-contained link with the diagram in the URL fragment; longer, but keeps working after the diagram expires
 
-Diagrams expire 30 days after their last change. Set `DIAGRAM_STORE_DIR` to keep them in files that survive restarts and deploys (a shared volume when several instances serve the app); without it they are kept in memory, at most 500. Ids are 128-bit random tokens, so the view, PNG and `.drawio` links work without an access code.
+Diagrams expire 180 days after their last change. Set `DIAGRAM_STORE_DIR` to keep them in files that survive restarts and deploys (a shared volume when several instances serve the app); without it they are kept in memory, at most 500. Ids are 128-bit random tokens, so the view, PNG and `.drawio` links work without an access code.
 
 Fetch a stored diagram directly with `GET /api/diagram/<id>` (add `?format=xml` for the raw document, a `.drawio` file).
 
 ### Links
 
-Set `APP_BASE_URL` on the deployment to have responses include links. `viewUrl` opens the stored diagram's editor page (`/d/<id>`), `renderUrl` the diagram alone, `pngUrl` its PNG and `drawioUrl` its `.drawio` file. The MCP tools that write a diagram list the PNG and `.drawio` links in their results, so an agent downloads the files with any HTTP client instead of copying XML or screenshots. `screenshot_diagram` returns an image sized for the model to review, not for a document. `durableViewUrl` carries the diagram in the URL fragment instead: nothing on the server is needed, so it keeps working after the diagram expires, but edits made through it are not saved back.
+Set `APP_BASE_URL` on the deployment to have responses include links. `viewUrl` opens the stored diagram's editor page (`/d/<id>`), `renderUrl` the diagram alone, `pngUrl` its PNG, `svgUrl` its SVG and `drawioUrl` its `.drawio` file. The MCP tools that write a diagram list the PNG, SVG and `.drawio` links in their results, so an agent downloads the files with any HTTP client instead of copying XML or screenshots. `screenshot_diagram` returns an image sized for the model to review, not for a document. `durableViewUrl` carries the diagram in the URL fragment instead: nothing on the server is needed, so it keeps working after the diagram expires, but edits made through it are not saved back.
 
 ## Tips
 

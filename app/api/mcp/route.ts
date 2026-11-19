@@ -15,16 +15,13 @@ import {
     saveDiagram,
     validDiagramXml,
 } from "@/lib/agent-diagram"
-import { buildDrawioUrl, buildPngUrl } from "@/lib/diagram-link"
+import { createDiagramFromXml, describeSaved } from "@/lib/diagram-create"
+import { buildDrawioUrl, buildPngUrl, buildSvgUrl } from "@/lib/diagram-link"
 import { listPages, pageModelXml, placeOnPage } from "@/lib/diagram-pages"
-import {
-    danglingReferences,
-    newDanglingReferences,
-} from "@/lib/diagram-references"
+import { newDanglingReferences } from "@/lib/diagram-references"
 import { renderDiagramForModel } from "@/lib/diagram-render"
 import { SCREENSHOT_CHECKLIST } from "@/lib/diagram-screenshot"
 import {
-    diagramsWithImages,
     getCurrentDiagram,
     getDiagram,
     getDiagramAt,
@@ -34,11 +31,11 @@ import {
 import {
     hideImageData,
     imageRefNote,
-    restoreImageData,
     restoreOperationImages,
 } from "@/lib/embedded-images"
 import { MCP_DRAWING_GUIDE } from "@/lib/mcp-drawing-guide"
 import { getShapeLibraryTool } from "@/lib/tools"
+import { buildUploadUrl } from "@/lib/upload-token"
 import { applyDiagramOperations } from "@/lib/utils"
 
 export const runtime = "nodejs"
@@ -71,7 +68,7 @@ export const maxDuration = 600
 const DIAGRAM_HINT =
     "Be specific about components and how they connect, e.g. 'AWS: users -> CloudFront -> ALB -> EC2 in private subnet -> RDS Multi-AZ'."
 
-const INSTRUCTIONS = `Draws draw.io diagrams that are stored on the server with an id and a version history (diagrams expire 30 days after their last change).
+const INSTRUCTIONS = `Draws draw.io diagrams that are stored on the server with an id and a version history (diagrams expire 180 days after their last change).
 To draw the XML yourself: call get_drawing_guide once, get_shape_library before using any icon library (AWS, Azure, GCP, Kubernetes...), then create_diagram, and edit_cells for changes. Pass screenshot: true on the last call of a drawing round to see the result.
 The user may edit a diagram in the browser at any time. Every result gives the diagram's revision: pass it as base_revision to edit_cells, which refuses when the diagram changed since; then read it with get_diagram and redo the change on the current diagram.
 To have the server's model draw from a description instead: generate_diagram and edit_diagram.`
@@ -132,55 +129,21 @@ function toError(error: unknown): CallToolResult {
     return {
         isError: true,
         content: [
+            // Never empty: a client shows an empty error as no output at all
             text(
-                error instanceof Error
-                    ? error.message
-                    : "The diagram request failed",
+                (error instanceof Error && error.message.trim()) ||
+                    "The diagram request failed on the server.",
             ),
         ],
     }
 }
 
-/** One short paragraph about a stored diagram, with its links */
-function describeSaved(saved: SavedDiagram, verb: string): string {
-    const lines = [
-        `${verb} diagram ${saved.id}: version ${saved.version}, revision ${saved.revision} (${saved.cellCount} cells).`,
-    ]
-    if (saved.keptUserVersion) {
-        lines.push(
-            `The user's browser edits it replaced are kept as version ${saved.keptUserVersion}.`,
-        )
-    }
-    if (saved.notes?.length)
-        lines.push(`Auto-fixes: ${saved.notes.join("; ")}.`)
-    lines.push(...linkLines(saved))
-    return lines.join("\n")
-}
-
 /** How to get any diagram's files: the same URLs the write results give */
 function filesInstructions(): string {
     const png = buildPngUrl("<id>") ?? "/api/diagram/<id>/png"
+    const svg = buildSvgUrl("<id>") ?? "/api/diagram/<id>/svg"
     const drawio = buildDrawioUrl("<id>") ?? "/api/diagram/<id>?format=xml"
-    return `Files: a diagram's PNG is at ${png} (2x; add ?scale=3 for sharper) and its editable .drawio file at ${drawio}. Download them and put the files in the document: the URLs show the current diagram and expire with it. screenshot_diagram is for you to look at, not a file to deliver.`
-}
-
-/** Where the diagram is opened and downloaded; none without APP_BASE_URL */
-function linkLines(links: {
-    viewUrl?: string
-    pngUrl?: string
-    drawioUrl?: string
-}): string[] {
-    const lines: string[] = []
-    if (links.viewUrl) lines.push(`Open/edit in the browser: ${links.viewUrl}`)
-    if (links.pngUrl) {
-        lines.push(
-            `PNG to download into a document: ${links.pngUrl} (2x; add ?scale=3 for sharper)`,
-        )
-    }
-    if (links.drawioUrl) {
-        lines.push(`Editable .drawio file: ${links.drawioUrl}`)
-    }
-    return lines
+    return `Files: a diagram's PNG is at ${png} (2x; add ?scale=3 for sharper), its SVG at ${svg} and its editable .drawio file at ${drawio}. Download them and put the files in the document: the URLs show the current diagram and expire with it. To bring in an existing .drawio file, upload it to the link upload_diagram gives instead of passing it to create_diagram. screenshot_diagram is for you to look at, not a file to deliver.`
 }
 
 /** The checklist and a PNG for the model, or a note why there is none */
@@ -216,29 +179,6 @@ async function savedResult(
         content.push(...(await screenshotContent(saved.id)))
     }
     return { content }
-}
-
-/**
- * A new diagram's picture references restored from the diagrams they came
- * from: an agent copies cells from one it read with get_diagram, whose id
- * the reference does not name, so the store's diagrams are the sources.
- */
-function restoreFromAnyDiagram(xml: string): string {
-    if (!xml.includes("embedded-image-")) return xml
-    return restoreImageData(xml, ...diagramsWithImages())
-}
-
-/** References to missing ids on each page of a document */
-function documentReferenceProblems(mxfile: string): string[] {
-    const pages = listPages(mxfile)
-    if (pages.length <= 1) {
-        return danglingReferences(pageModelXml(mxfile, null))
-    }
-    return pages.flatMap((page) =>
-        danglingReferences(pageModelXml(mxfile, page.id)).map(
-            (problem) => `page "${page.name}": ${problem}`,
-        ),
-    )
 }
 
 /** The first page of a stored diagram as XML, with a note on the other pages */
@@ -298,20 +238,31 @@ function buildServer(): McpServer {
         },
         async ({ xml, screenshot }) => {
             try {
-                const valid = validDiagramXml(restoreFromAnyDiagram(xml))
-                const problems = documentReferenceProblems(valid.mxfile)
-                if (problems.length) {
-                    return toError(
-                        new Error(
-                            `Nothing was stored. These references name no cell:\n${problems.map((p) => `- ${p}`).join("\n")}`,
-                        ),
-                    )
-                }
-                const saved = saveDiagram(valid.mxfile, { notes: valid.fixes })
+                const saved = createDiagramFromXml(xml)
                 return await savedResult(saved, "Created", screenshot)
             } catch (error) {
                 return toError(error)
             }
+        },
+    )
+
+    server.registerTool(
+        "upload_diagram",
+        {
+            title: "Upload a diagram file",
+            description:
+                "A link to upload an existing .drawio file (or draw.io XML) as a new diagram, without passing its content through this call: POST the file to it, e.g. curl --data-binary @diagram.drawio <link>. It works for 10 minutes and needs no access code. The upload answers like create_diagram: the diagram id and its links.",
+            inputSchema: z.object({}),
+        },
+        async () => {
+            const url = buildUploadUrl()
+            return url
+                ? { content: [text(url)] }
+                : toError(
+                      new Error(
+                          "This server has no public address (APP_BASE_URL), so it cannot give an upload link.",
+                      ),
+                  )
         },
     )
 

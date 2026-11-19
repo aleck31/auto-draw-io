@@ -271,7 +271,7 @@ export const dictionary = {
         accessCode: "Saving needs the access code.",
         accessCodePlaceholder: "Access code",
         missing:
-            "This diagram has expired or is no longer available. Diagrams expire 30 days after their last change.",
+            "This diagram has expired or is no longer available. Diagrams expire 180 days after their last change.",
         invalid: "Not saved: the server refused this diagram.",
         revision: "revision",
     },

@@ -1,7 +1,7 @@
 import { type Browser, chromium } from "playwright-core"
 
 /**
- * PNGs of stored diagrams, rendered by a headless Chromium that opens this
+ * PNGs and SVGs of stored diagrams, rendered by a headless Chromium that opens this
  * server's own /render/<id> page (the bundled draw.io viewer), so they look the
  * way the editor shows them and no other host is contacted.
  *
@@ -92,6 +92,63 @@ async function capture(
     }
 }
 
+/**
+ * The first page as draw.io's own SVG export makes it: labels as HTML in
+ * foreignObject, on the page background (white without one), no border
+ */
+async function exportSvg(
+    id: string,
+    version: number | undefined,
+): Promise<string> {
+    const context = await (await getBrowser()).newContext()
+    try {
+        const page = await context.newPage()
+        page.setDefaultTimeout(RENDER_TIMEOUT_MS)
+        const response = await page.goto(renderPageUrl(id, version), {
+            waitUntil: "networkidle",
+        })
+        if (!response?.ok()) {
+            throw new Error(`The render page answered ${response?.status()}`)
+        }
+        await page.waitForSelector(".mxgraph svg")
+        // A second viewer of the same diagram hands back its graph, which the
+        // one the page created does not
+        return await page.evaluate(
+            () =>
+                new Promise<string>((resolve, reject) => {
+                    const w = window as any
+                    const shown = document.querySelector(".mxgraph")
+                    const holder = document.createElement("div")
+                    holder.setAttribute(
+                        "data-mxgraph",
+                        shown?.getAttribute("data-mxgraph") ?? "",
+                    )
+                    document.body.appendChild(holder)
+                    w.GraphViewer.createViewerForElement(
+                        holder,
+                        (viewer: any) => {
+                            try {
+                                const graph = viewer.graph
+                                const background =
+                                    graph.background &&
+                                    graph.background !== w.mxConstants.NONE
+                                        ? graph.background
+                                        : graph.shapeBackgroundColor
+                                const root = graph.getSvg(background, 1, 0)
+                                // No XML declaration or DOCTYPE: the file also works inlined in HTML
+                                resolve(w.mxUtils.getXml(root))
+                            } catch (error) {
+                                reject(error)
+                            }
+                        },
+                    )
+                }),
+        )
+    } finally {
+        await context.close()
+    }
+}
+
 function serialized<T>(run: () => Promise<T>): Promise<T> {
     const result = queue.then(run, run)
     queue = result.catch(() => {})
@@ -107,6 +164,14 @@ export function renderDiagramPng(
         async () =>
             (await capture(id, options.version, options.scale ?? 2)).png,
     )
+}
+
+/** The diagram as an SVG file */
+export function renderDiagramSvg(
+    id: string,
+    options: { version?: number } = {},
+): Promise<string> {
+    return serialized(() => exportSvg(id, options.version))
 }
 
 /**

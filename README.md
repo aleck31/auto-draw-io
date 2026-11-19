@@ -68,7 +68,7 @@
 -   **用量显示**：每条回答下显示输入、输出 token 数和耗时，悬停可看缓存命中和思考 token
 -   **版本卡片**：AI 每次修改画布都会生成一个版本，在对应的工具调用下显示缩略图和改动摘要（如"Changed 1 shape"），旧版本可一键恢复（Ctrl+Z 可撤回恢复）；点缩略图或输入栏的历史按钮，可把任一版本和当前画布并排对比，列出改动的图形
 -   **交互式聊天界面**：与AI实时对话来完善您的图表
--   **Agent 接入（MCP / HTTP API）**：AI agent 可通过内置 MCP endpoint 自己写 XML 画图（服务端校验、保存版本、渲染 PNG），或让服务端模型按描述生成，也可调用 `POST /api/agent/diagram`；只需填 URL 和 access code（详见 [Agent 接入文档](./docs/agent-access.md)）
+-   **Agent 接入（MCP / HTTP API）**：AI agent 可通过内置 MCP endpoint 自己写 XML 画图（服务端校验、保存版本、导出 PNG 和 SVG），或让服务端模型按描述生成，也可调用 `POST /api/agent/diagram`；只需填 URL 和 access code（详见 [Agent 接入文档](./docs/agent-access.md)）
 -   **云架构图支持**：专门支持生成云架构图（AWS、GCP、Azure）
 -   **动画连接器**：在图表元素之间创建动态动画连接器，实现更好的可视化效果
 -   **图标库智能发现**：AI可以查询30个图标库（AWS、Azure、GCP、Kubernetes等）获取准确的图标名称和样式语法；常用库的清单由 `npm run shapes` 从内置的 draw.io 生成

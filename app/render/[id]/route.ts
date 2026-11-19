@@ -35,7 +35,7 @@ export async function GET(
 
     if (!xml) {
         return new Response(
-            '<!doctype html><meta charset=utf-8><title>Diagram not found</title><body style="font:14px system-ui;padding:2rem">This diagram link has expired or is no longer available. Diagrams expire 30 days after their last change.',
+            '<!doctype html><meta charset=utf-8><title>Diagram not found</title><body style="font:14px system-ui;padding:2rem">This diagram link has expired or is no longer available. Diagrams expire 180 days after their last change.',
             {
                 status: 404,
                 headers: { "Content-Type": "text/html; charset=utf-8" },

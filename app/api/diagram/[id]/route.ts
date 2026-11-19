@@ -8,7 +8,7 @@ export const runtime = "nodejs"
 const MAX_XML_BYTES = 1_000_000
 
 const NOT_FOUND = {
-    error: "Diagram not found: diagrams expire 30 days after their last change.",
+    error: "Diagram not found: diagrams expire 180 days after their last change.",
 }
 
 /**

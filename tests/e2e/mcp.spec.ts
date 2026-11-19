@@ -135,7 +135,7 @@ test.describe("MCP tools for agents that write the XML", () => {
             diagram_id: "AAAAAAAAAAAAAAAAAAAAAA",
         })
         expect(missing.isError).toBe(true)
-        expect(textOf(missing)).toContain("expire 30 days")
+        expect(textOf(missing)).toContain("expire 180 days")
         // Not a diagram id: never touches the file system
         const traversal = await request.get(
             "/api/diagram/..%2F..%2Fetc%2Fpasswd",
@@ -244,6 +244,26 @@ test.describe("MCP tools for agents that write the XML", () => {
             link(created, "PNG to download into a document"),
         )
         expect(png.headers()["content-type"]).toBe("image/png")
+        const svg = await request.get(link(created, "SVG"))
+        expect(svg.headers()["content-type"]).toContain("image/svg+xml")
+        expect(await svg.text()).toMatch(/^<svg[^>]*>[\s\S]*>Web</)
+    })
+
+    test("an existing file is uploaded to a link, its content outside the call", async ({
+        request,
+    }) => {
+        const upload = textOf(await callTool(request, "upload_diagram", {}))
+        const file = `<mxfile><diagram id="p1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cell("web", "Web", 40)}</root></mxGraphModel></diagram></mxfile>`
+        const stored = await request.post(new URL(upload).pathname, {
+            data: file,
+        })
+        expect(stored.status()).toBe(200)
+        const answer = await stored.text()
+        expect(answer).toMatch(/^Uploaded diagram \S+: version 1/)
+        expect(answer).toContain("SVG: ")
+
+        const forged = `${new URL(upload).pathname.slice(0, -4)}AAAA`
+        expect((await request.post(forged, { data: file })).status()).toBe(401)
     })
 
     test("browser saves: revisions, conflicts, retries and no-op saves", async ({
