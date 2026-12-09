@@ -209,7 +209,7 @@ async function main() {
     const check = process.argv.includes("--check")
     const { version } = readDrawioVersion()
     const server = await serveDrawio()
-    const browser = await chromium.launch()
+    const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || "chrome" })
     let stale = 0
     try {
         const page = await browser.newPage()

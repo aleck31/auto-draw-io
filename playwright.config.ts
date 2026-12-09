@@ -23,7 +23,17 @@ export default defineConfig({
         viewport: { width: 1400, height: 900 },
         trace: "retain-on-failure",
     },
-    projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+    // The installed stable Chrome, not the Chromium build pinned to this Playwright
+    // version: the app targets current browsers. PW_CHANNEL=chromium for the bundled one.
+    projects: [
+        {
+            name: "chrome",
+            use: {
+                ...devices["Desktop Chrome"],
+                channel: process.env.PW_CHANNEL || "chrome",
+            },
+        },
+    ],
     webServer: {
         command: "node scripts/serve-standalone.mjs",
         url: `http://localhost:${PORT}`,
@@ -36,6 +46,9 @@ export default defineConfig({
             DIAGRAM_STORE_DIR: E2E_STORE_DIR,
             // Tool results carry links, as in production
             APP_BASE_URL: `http://localhost:${PORT}`,
+            // Server-side PNGs (lib/diagram-render.ts) on the same stable Chrome
+            CHROMIUM_PATH:
+                process.env.CHROMIUM_PATH || "/usr/bin/google-chrome",
         },
     },
 })
